@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mtick
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from natsort import natsorted
+import numpy as np
 
 from amuse.ext.orbital_elements import orbital_elements
 from amuse.lab import constants, units, Particles, read_set_from_file
@@ -159,5 +160,74 @@ def plot_LZK() -> None:
         plt.clf()
         plt.close(fig)
 
+def plot_ang_mom() -> None:
+    def get_ang_mom(particle):
+        return particle.mass * particle.position.cross(particle.velocity)
+
+    dir_path = "tests/ZKL_test/data/{}/simulation_snapshot/{}"
+    nem_1e0au = natsorted(glob(dir_path.format("ZKL_Rpar0au", "*")))[5:]
+    nem_1e3au = natsorted(glob(dir_path.format("ZKL_Rpar1000au", "*")))[5:]
+    nem_1e2au = natsorted(glob(dir_path.format("ZKL_Rpar100au", "*")))[5:]
+    Nsnaps = min(len(nem_1e0au), len(nem_1e3au), len(nem_1e2au))
+
+    nem_1e0au = nem_1e0au[:Nsnaps]
+    nem_1e3au = nem_1e3au[:Nsnaps]
+    nem_1e2au = nem_1e2au[:Nsnaps]
+
+    ang_mom = [[], [], []]
+    L0 = None
+    for i, data in enumerate([nem_1e0au, nem_1e3au, nem_1e2au]):
+        print(f"Analysing {len(data)} snapshots for data #{i}")
+        for j, snapshot in enumerate(data):
+            if len(snapshot) == 0:
+                continue
+            
+            print(f"\rProgress: {100*j/len(data):.2f}%", end=" ")
+            bodies = read_set_from_file(snapshot, format='hdf5')
+            L = np.sum([get_ang_mom(body) for body in bodies], axis=0)
+            if L0 is None:
+                L0 = L.copy()
+
+            dL = np.linalg.norm(L - L0) / np.linalg.norm(L0)
+            ang_mom[i].append(dL)
+
+    color = ["black", "dodgerblue", "red"]
+    label = ["0 au", r"$10^{3}$ au", r"$10^{2}$ au"]
+    ls = ["-", "-", "-"]
+    lw = [3, 3, 3]
+
+    time = [500/1e6 * j for j in range(len(nem_1e0au))]  # In Myr
+
+    fig, ax = plt.subplots(figsize=(6, 5))
+    tickers(ax)
+    ax.set_ylabel(r"$\Delta L / L_0$", fontsize=axlabel_size)
+    ax.set_xlabel(r"$t$ [Myr]", fontsize=axlabel_size)
+    for i in range(3):
+        ax.plot(
+            time[:len(ang_mom[i])],
+            ang_mom[i],
+            color=color[i],
+            zorder=i,
+            lw=lw[i],
+            ls=ls[i],
+        )
+
+        ax.scatter(
+            [], [],
+            label=label[i],
+            color=color[i],
+            ls=ls[i],
+            edgecolor="black",
+        )
+
+    ax.set_xlim(time[0], time[-1])
+    ax.legend(fontsize=axlabel_size-2, frameon=False)
+    plt.show()
+    S
+    plt.savefig(f"tests/ZKL_test/ZKL_plot_{fig_name}.pdf")
+    plt.clf()
+    plt.close(fig)
+
+plot_ang_mom()
 
 plot_LZK()
