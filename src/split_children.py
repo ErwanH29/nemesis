@@ -19,6 +19,7 @@ Possible Room for Improvements:
                    small, grid-based calculations can be used to check for splits.
                    For a large number of asteroids (>10^4), this will be memory-heavy
                    and the logic will need to be modified.
+    3. Instead of pair-wise chains; distance to parent center of mass can be used.
 """
 from __future__ import annotations
 
