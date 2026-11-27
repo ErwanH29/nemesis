@@ -1104,10 +1104,10 @@ class Nemesis(object):
             dt (units.time):  Time to evolve till.
         """
         def resolve_collisions(
-                code: object,
-                parent: Particle,
-                children: Particles,
-                stopping_condition
+            code: object,
+            parent: Particle,
+            children: Particles,
+            stopping_condition
         ) -> Particle:
             """
             Function to resolve collisions
@@ -1164,7 +1164,6 @@ class Nemesis(object):
             code = self.subcodes[parent_key]
             parent = self.children[parent_key][0]
             children = self.children[parent_key][1]
-            first_merger = True
 
             sc = code.stopping_conditions.collision_detection
             sc.enable()  # A bit dirty
@@ -1176,9 +1175,8 @@ class Nemesis(object):
                 if sc.is_set():
                     with self._lock:
                         parent = resolve_collisions(
-                            code, parent, children, sc, first_merger
+                            code, parent, children, sc
                             )
-                        first_merger = False
 
             t1 = time.time()
             self._cpu_time[parent.key] = t1 - t0

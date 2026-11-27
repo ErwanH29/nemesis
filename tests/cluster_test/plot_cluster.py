@@ -116,12 +116,16 @@ def process_data(dir_data, nem_data):
     Save direct N-body and Nemesis integration eccentricity
     and semi-major axis data of asteroids.
     """
-    def _save_kepler(binary, sma_df, ecc_df, rtide):
+    def _save_kepler(binary, data_array, rtide):
         kepler_elements = orbital_elements(binary, G=constants.G)
         sma, ecc = kepler_elements[2], kepler_elements[3]
-        if kepler_elements[3] <= 1. and sma * (1 + ecc) <= rtide:
-            sma_df.append(sma.value_in(units.au))
-            ecc_df.append(ecc)
+        if ecc <= 1. and sma * (1 + ecc) <= rtide and sma >= (0. | units.au):
+            rperi = sma * (1 - ecc)
+            data_array[0].append(sma.value_in(units.au))
+            data_array[1].append(ecc)
+            data_array[2].append(rperi.value_in(units.au))
+            return 0
+        return 1
 
     initial_nem = read_set_from_file(nem_data[0])
     host_dic = {}
@@ -140,8 +144,11 @@ def process_data(dir_data, nem_data):
     nem_stars = dt_nem[dt_nem.mass > 0.08 | units.MSun]
     ast_dir = dt_dir[dt_dir.mass == 0. | units.kg]
 
-    temp_dir_df = [[] for _ in range(2)]  # SMA, Ecc
-    temp_nem_df = [[] for _ in range(2)]
+    temp_dir_df = [[] for _ in range(3)]  # SMA, Ecc, rperi
+    temp_nem_df = [[] for _ in range(3)]
+    
+    N_dir_ejec = 0
+    N_nem_ejec = 0
     for host_key, system_key in host_dic.items():
         host_dir = dt_dir[dt_dir.original_key == host_key]
         host_nem = dt_nem[dt_nem.original_key == host_key]
@@ -154,14 +161,20 @@ def process_data(dir_data, nem_data):
             # First deal with Direct data
             target = ast_dir[ast_dir.original_key == a_key]
             binary = Particles(particles=[host_dir, target])
-            _save_kepler(binary, temp_dir_df[0], temp_dir_df[1], rtide)
+            value = _save_kepler(binary, temp_dir_df, rtide)
+            N_dir_ejec += value
 
             # Then deal with Nemesis data
             target = dt_nem[dt_nem.original_key == a_key]
             binary = Particles(particles=[host_nem, target])
-            _save_kepler(binary, temp_nem_df[0], temp_nem_df[1], rtide)
+            value = _save_kepler(binary, temp_nem_df, rtide)
+            N_nem_ejec += value 
     print(f"#Sample Direct={len(temp_dir_df[0])}", end=", ")
     print(f"#Sample Nemesis={len(temp_nem_df[0])}")
+    
+    print(f"Total asteroids in Direct={len(ast_dir)}", end=", ")
+    print(f"#Ejected Direct={N_dir_ejec}", end=", ")
+    print(f"#Ejected Nemesis={N_nem_ejec}")
     return temp_dir_df, temp_nem_df
 
 
@@ -231,22 +244,21 @@ def plot_cluster_cdf(dir_data, nem_data):
     print(f"   Test for star positions: {cramer}")
 
 
-def plot_ast_cdf(dir_sma_ast, dir_ecc_ast, nem_sma_ast, nem_ecc_ast):
+def plot_ast_cdf(dir_data, nem_data):
     """
     Plot CDFs of asteroid semi-major axis and eccentricity from
     direct N-body and Nemesis simulations.
     Args:
-        dir_sma_ast (list):  List of semi-major axis from direct N-body.
-        dir_ecc_ast (list):  List of eccentricities from direct N-body.
-        nem_sma_ast (list):  List of semi-major axis from Nemesis.
-        nem_ecc_ast (list):  List of eccentricities from Nemesis.
+        dir_data (list):  List of data files associated to direct integration runs.
+        nem_data (list):  List of data files associated to Nemesis runs.
     """
     data_dic = {
-        "sma": [[dir_sma_ast, nem_sma_ast], r"$a$ [au]", [2, 1e5]],
-        "ecc": [[dir_ecc_ast, nem_ecc_ast], r"$e$", [1e-3, 1]]
+        "sma": [[dir_data[0], nem_data[0]], r"$a$ [au]"],
+        "ecc": [[dir_data[1], nem_data[1]], r"$e$"],
+        "rperi": [[dir_data[2], nem_data[2]], r"$r_{\rm peri}$ [au]"]
     }
-    res_df = [[] for _ in range(2)]  # SMA, Ecc
-    for i, (fname, (df, xlabel, xlims)) in enumerate(data_dic.items()):
+    res_df = [[] for _ in range(3)]  # SMA, Ecc, Rperi
+    for i, (fname, (df, xlabel)) in enumerate(data_dic.items()):
         fig, axs = plt.subplots(
             2, 1,
             figsize=(6, 5),
@@ -259,7 +271,7 @@ def plot_ast_cdf(dir_sma_ast, dir_ecc_ast, nem_sma_ast, nem_ecc_ast):
         )
 
         axs[0].axhline(0, color="black", lw=1, zorder=0)
-        if i == 0:
+        if i != 1:
             axs[0].axvline(2*100*2**(1/3), color="red", lw=1)
             axs[0].axvline(100*2**(1/3), color="black", lw=1)
             axs[0].axvline(100*0.5**(1/3), color="black", lw=1)
@@ -270,14 +282,23 @@ def plot_ast_cdf(dir_sma_ast, dir_ecc_ast, nem_sma_ast, nem_ecc_ast):
             axs[1].plot(sorted_data, sample_data, lw=3, color=COLOURS[j])
             axs[1].scatter([], [], color=COLOURS[j], label=LABELS[j], s=50)
 
+        print(f"    CDF for {fname}:")
+        print(f"        Direct: {len(df[0])} samples, Nemesis: {len(df[1])} samples")
+
         sorted_nem = np.sort(df[1])
         sample_nem = np.arange(1, len(sorted_nem)+1) / len(sorted_nem)
         sorted_dir = np.sort(df[0])
         sample_dir = np.arange(1, len(sorted_dir)+1) / len(sorted_dir)
-        xmin = max(sorted_dir.min(), sorted_nem.min())
-        xmax = min(sorted_dir.max(), sorted_nem.max())
+        
+        xmin_common = max(sorted_dir[0], sorted_nem[0])
+        xmax_common = min(sorted_dir[-1], sorted_nem[-1])
+        xlims = (xmin_common, xmax_common)
 
-        x_common = np.linspace(xmin, xmax, 1000)
+        if i == 1:
+            x_common = np.linspace(xmin_common, xmax_common, 1000)
+        else:
+            x_common = np.logspace(np.log10(xmin_common), np.log10(xmax_common), 1000)
+
         dir_i = np.interp(x_common, sorted_dir, sample_dir)
         nem_i = np.interp(x_common, sorted_nem, sample_nem)
         residuals = nem_i - dir_i
@@ -295,10 +316,9 @@ def plot_ast_cdf(dir_sma_ast, dir_ecc_ast, nem_sma_ast, nem_ecc_ast):
         axs[1].set_xlim(xlims)
         for ax in axs:
             tickers(ax)
-        if i == 0:
+        if i != 1:
             for ax in axs:
                 ax.set_xscale("log")
-            axs[0].set_xlim(xmin, 2. * xmax)
         res_lims = axs[0].get_ylim()
         max_y = max(abs(res_lims[0]), abs(res_lims[1]))
         axs[0].set_ylim(-max_y, max_y)
@@ -552,12 +572,7 @@ print("...Processing Asteroids...")
 direct_df, nemesis_df = process_data(dir_data, nem_data)
 
 print("...Asteroids CDF Plots...")
-plot_ast_cdf(
-    direct_df[0],
-    direct_df[1],
-    nemesis_df[0],
-    nemesis_df[1]
-)
+plot_ast_cdf(direct_df, nemesis_df)
 
 print("...Asteroids Residuals Plot...")
 plot_ast_residual(dir_data, nem_data)
